@@ -105,13 +105,14 @@ ol{padding-left:20px;margin:6px 0}
 <script>
 (function(){
   var $=function(i){return document.getElementById(i)};
+  var ICE=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},{urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},{urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}];
   var room=(location.hash.match(/room=([A-Za-z0-9]{6,40})/)||[])[1]||'',peer=null,conns=[];
   if(room){var nt=document.createElement('p');nt.className='sub';nt.textContent='このリンクで開くと、専用リンクを持つ相手があなたの映像をリアルタイムで見られます（見られている間は画面に「視聴中」と表示、録画なし）。';$('setup').querySelector('.primary').insertAdjacentElement('beforebegin',nt);}
   function watchUI(){var w=$('watch');if(!peer){w.hidden=true;return}w.hidden=false;var n=conns.length;w.className=n?'':'idle';w.textContent=n?'👀 視聴中':'ライブ共有オン（まだ誰も見ていません）'}
   function tell(){conns.forEach(function(c){try{c.send({count:count,goal:goal,t:Date.now()-t0})}catch(e){}})}
   function startShare(){
     if(!room||typeof Peer==='undefined')return;
-    try{peer=new Peer('squat-ai-'+room)}catch(e){peer=null;return}
+    try{peer=new Peer('squat-ai-'+room,{config:{iceServers:ICE}})}catch(e){peer=null;return}
     watchUI();
     peer.on('connection',function(c){
       c.on('open',function(){conns.push(c);watchUI();tell();try{peer.call(c.peer,stream)}catch(e){}});
