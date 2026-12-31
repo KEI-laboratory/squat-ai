@@ -50,6 +50,10 @@ ol{padding-left:20px;margin:6px 0}
     </ol>
     <p class="sub">映像はこのスマホの中だけで処理され、送信も保存もされません。</p>
   </div>
+  <div class="card" id="shareCard" hidden>
+    <label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" id="share" checked style="width:22px;height:22px;margin-top:2px">
+    <span><strong>ライブ映像を相手に見せる</strong><br><span class="sub">オンにすると、専用リンクを持っている相手があなたの映像をリアルタイムで見られます。見られている間は画面に「視聴中」と出ます。録画はされません。</span></span></label>
+  </div>
   <button class="primary" id="start">カメラをつけて開始</button>
   <p id="err" hidden></p>
 </section>
@@ -59,6 +63,8 @@ ol{padding-left:20px;margin:6px 0}
 #stage video,#stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
 #live{position:absolute;top:10px;left:10px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;padding:4px 10px;border-radius:99px}
 #live::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#ff4b3a;margin-right:6px}
+#watch{position:absolute;top:40px;left:10px;background:rgba(226,85,45,.92);color:#fff;font-size:13px;font-weight:700;padding:5px 12px;border-radius:99px}
+#watch.idle{background:rgba(0,0,0,.6);font-weight:400}
 #big{position:absolute;right:12px;top:6px;color:#fff;font-size:76px;font-weight:800;line-height:1;text-shadow:0 2px 12px rgba(0,0,0,.7);font-variant-numeric:tabular-nums}
 #hint{position:absolute;left:0;right:0;bottom:0;padding:10px 12px;background:rgba(0,0,0,.6);color:#fff;font-size:15px;font-weight:700;text-align:center}
 .bar{height:10px;background:var(--line);border-radius:99px;margin:14px 0 6px;overflow:hidden}
@@ -70,6 +76,7 @@ ol{padding-left:20px;margin:6px 0}
     <video id="video" playsinline muted></video>
     <canvas id="overlay"></canvas>
     <div id="live">監視中</div>
+    <div id="watch" hidden></div>
     <div id="big">0</div>
     <div id="hint">AIを読み込み中…</div>
   </div>
@@ -97,10 +104,28 @@ ol{padding-left:20px;margin:6px 0}
 </section>
 
 </main>
+<script src="peerjs.min.js"></script>
 <script src="mp/pose.js"></script>
 <script>
 (function(){
   var $=function(i){return document.getElementById(i)};
+  var room=(location.hash.match(/room=([A-Za-z0-9]{6,40})/)||[])[1]||'',peer=null,conns=[];
+  if(room)$('shareCard').hidden=false;
+  function watchUI(){var w=$('watch');if(!peer){w.hidden=true;return}w.hidden=false;var n=conns.length;w.className=n?'':'idle';w.textContent=n?'👀 視聴中':'ライブ共有オン（まだ誰も見ていません）'}
+  function tell(){conns.forEach(function(c){try{c.send({count:count,goal:goal,t:Date.now()-t0})}catch(e){}})}
+  function startShare(){
+    if(!room||!$('share').checked||typeof Peer==='undefined')return;
+    try{peer=new Peer('squat-ai-'+room)}catch(e){peer=null;return}
+    watchUI();
+    peer.on('connection',function(c){
+      c.on('open',function(){conns.push(c);watchUI();tell();try{peer.call(c.peer,stream)}catch(e){}});
+      var bye=function(){conns=conns.filter(function(x){return x!==c});watchUI()};
+      c.on('close',bye);c.on('error',bye);
+    });
+    peer.on('disconnected',function(){try{peer.reconnect()}catch(e){}});
+    peer.on('error',function(e){if(e&&e.type==='unavailable-id'){$('watch').hidden=false;$('watch').className='idle';$('watch').textContent='ライブ共有に失敗（別の画面で開いたままかも）'}});
+  }
+  function stopShare(){if(peer){try{peer.destroy()}catch(e){}}peer=null;conns=[];watchUI()}
   var goal=100,count=0,phase='up',running=false,stream=null,pose=null,t0=0,busy=false,actx=null,timer=null,lostSince=0;
 
   $('goals').addEventListener('click',function(e){
@@ -155,7 +180,7 @@ ol{padding-left:20px;margin:6px 0}
   }
   function update(){
     $('big').textContent=count;$('cnt').textContent=count;$('goalTxt').textContent=goal;
-    $('prog').style.width=Math.min(100,count/goal*100)+'%';
+    $('prog').style.width=Math.min(100,count/goal*100)+'%';tell();
   }
 
   function loop(){
@@ -183,7 +208,7 @@ ol{padding-left:20px;margin:6px 0}
         pose.setOptions({modelComplexity:0,smoothLandmarks:true,enableSegmentation:false,minDetectionConfidence:.5,minTrackingConfidence:.5});
         pose.onResults(onResults);
       }
-      running=true;t0=Date.now();
+      running=true;t0=Date.now();startShare();
       timer=setInterval(function(){$('clock').textContent=fmt(Date.now()-t0)},500);
       $('start').disabled=false;$('start').textContent='カメラをつけて開始';
       loop();
@@ -196,7 +221,7 @@ ol{padding-left:20px;margin:6px 0}
   });
 
   function stopCam(){
-    running=false;clearInterval(timer);
+    running=false;clearInterval(timer);stopShare();
     if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}
     $('video').srcObject=null;
   }

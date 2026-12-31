@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>スクワット監視AI｜見守り</title>
+<style>
+:root{--bg:#151412;--ink:#f2efe9;--sub:#a39d92;--acc:#ff7a52}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.6}
+main{max-width:520px;margin:0 auto;padding:16px}
+h1{font-size:18px;margin:4px 0 10px}
+#stage{position:relative;border-radius:16px;overflow:hidden;background:#000;aspect-ratio:3/4}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#big{position:absolute;right:12px;top:6px;font-size:76px;font-weight:800;line-height:1;text-shadow:0 2px 12px rgba(0,0,0,.7);font-variant-numeric:tabular-nums}
+#status{position:absolute;left:0;right:0;bottom:0;padding:10px 12px;background:rgba(0,0,0,.6);font-size:15px;font-weight:700;text-align:center}
+.sub{color:var(--sub);font-size:13px;margin:10px 0}
+button{font:inherit;border:0;border-radius:12px;padding:14px 18px;font-weight:700;background:var(--acc);color:#fff;width:100%;font-size:17px;margin-top:12px}
+</style>
+</head>
+<body>
+<main>
+  <h1>見守り画面</h1>
+  <div id="stage">
+    <video id="v" playsinline muted autoplay></video>
+    <div id="big"></div>
+    <div id="status">準備中…</div>
+  </div>
+  <p class="sub"><span id="info"></span></p>
+  <p class="sub">相手が「ライブ映像を相手に見せる」をオンにして開始している間だけ映ります。相手の画面には「視聴中」と表示されます。</p>
+  <button id="retry">つなぎ直す</button>
+</main>
+<script src="peerjs.min.js"></script>
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  var room=(location.hash.match(/room=([A-Za-z0-9]{6,40})/)||[])[1]||'';
+  var peer=null,conn=null,timer=null,live=false;
+  function st(t){$('status').textContent=t}
+  function fmt(ms){var s=Math.floor(ms/1000);return Math.floor(s/60)+':'+('0'+s%60).slice(-2)}
+  function later(){clearTimeout(timer);timer=setTimeout(connect,5000)}
+  function connect(){
+    clearTimeout(timer);live=false;
+    if(!room){st('リンクが正しくありません');return}
+    if(typeof Peer==='undefined'){st('読み込みに失敗しました。再読み込みしてください');return}
+    if(peer){try{peer.destroy()}catch(e){}}
+    st('相手を探しています…');
+    peer=new Peer();
+    peer.on('open',function(){
+      conn=peer.connect('squat-ai-'+room,{reliable:true});
+      conn.on('open',function(){st('接続しました。映像を待っています…')});
+      conn.on('data',function(d){
+        if(!d||typeof d.count!=='number')return;
+        $('big').textContent=d.count;
+        $('info').textContent=d.count+' / '+d.goal+' 回　'+fmt(d.t||0);
+      });
+      conn.on('close',function(){$('v').srcObject=null;st('相手が終了しました。再開を待っています…');later()});
+    });
+    peer.on('call',function(call){
+      call.answer();
+      call.on('stream',function(s){live=true;var v=$('v');v.srcObject=s;var p=v.play();if(p&&p.catch)p.catch(function(){});st('ライブ中')});
+    });
+    peer.on('error',function(e){
+      if(e&&e.type==='peer-unavailable')st('相手はまだ開始していません。待機中…');
+      else st('つながりませんでした。再試行します…');
+      later();
+    });
+    setTimeout(function(){if(conn&&conn.open&&!live)st('映像が届きません。通信環境の相性の可能性があります')},15000);
+  }
+  $('retry').addEventListener('click',connect);
+  connect();
+})();
+</script>
+</body>
+</html>
